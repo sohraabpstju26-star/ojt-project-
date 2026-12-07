@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TOTP Code Helper · PAYFLOW</title>
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="auth-body">
+  <div class="auth-panel">
+    <div class="auth-card">
+      <div class="brand">
+        <div class="brand-mark">P</div>
+        <div class="brand-name">PAY<span>FLOW</span></div>
+      </div>
+
+      <h2>TOTP code helper</h2>
+      <div class="muted">Apna MFA secret daalo — 6-digit code yahin ban jayega. Ye sirf simulator hai.</div>
+
+      <div class="field mt-2">
+        <label for="secret">Base32 secret</label>
+        <input id="secret" spellcheck="false" autocomplete="off"
+               value="Z3DX6UV3SNYG3ADEHJLAYFNWU475CW6X" placeholder="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP">
+      </div>
+
+      <div class="totp-display">
+        <small>CURRENT CODE</small>
+        <div id="code">------</div>
+        <div class="totp-bar"><i id="bar"></i></div>
+        <small id="timer">Refreshes in 30s</small>
+      </div>
+
+      <div class="flex gap-1 mt-2">
+        <button class="btn btn-primary btn-block" id="copy-code">Copy code</button>
+        <button class="btn btn-block" id="back-login">Back to login</button>
+      </div>
+      <div id="err" class="danger text-sm hidden mt-2"></div>
+
+      <div class="auth-footer">Demo account: <b class="accent mono">mfa_demo / Customer@123</b></div>
+    </div>
+  </div>
+
+  <style>
+    .totp-display { margin-top: 24px; padding: 24px; text-align: center; background: var(--bg-secondary); border: 1px solid var(--accent-line); border-radius: var(--radius-md); }
+    .totp-display small { display: block; font-size: 11px; letter-spacing: 1.5px; color: var(--text-muted); }
+    #code { font-family: var(--font-mono); font-size: 42px; font-weight: 800; letter-spacing: 8px; color: var(--accent); margin: 10px 0 14px; }
+    .totp-bar { height: 4px; background: var(--bg-elevated); border-radius: var(--radius-sm); overflow: hidden; margin-bottom: 10px; }
+    .totp-bar i { display: block; height: 100%; background: var(--accent); width: 100%; }
+  </style>
+
+  <script>
+    (function () {
+      const secretInput = document.getElementById('secret');
+      const codeNode = document.getElementById('code');
+      const bar = document.getElementById('bar');
+      const timer = document.getElementById('timer');
+      const err = document.getElementById('err');
+
+      function base32ToBytes(str) {
+        const clean = str.toUpperCase().replace(/[^A-Z2-7]/g, '').replace(/=+$/, '');
+        if (!clean) throw new Error('Secret khali hai');
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+        let bits = '', out = [];
+        for (const ch of clean) {
+          const v = alphabet.indexOf(ch);
+          if (v < 0) continue;
+          bits += v.toString(2).padStart(5, '0');
+        }
+        for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+        return new Uint8Array(out);
+      }
+
+      async function makeCode() {
+        try {
+          const keyBytes = base32ToBytes(secretInput.value.trim());
+          if (keyBytes.length < 10) throw new Error('Secret chota ya galat hai');
+          const step = Math.floor(Date.now() / 30000);
+          const counter = new Uint8Array(8);
+          let n = step;
+          for (let i = 7; i >= 0; i--) { counter[i] = n % 256; n = Math.floor(n / 256); }
+          const key = await crypto.subtle.importKey('raw', keyBytes,
+            { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+          const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, counter));
+          const off = sig[sig.length - 1] & 0x0f;
+          const bin = ((sig[off] & 0x7f) << 24) | (sig[off + 1] << 16) |
+                      (sig[off + 2] << 8) | sig[off + 3];
+          codeNode.textContent = String(bin % 1000000).padStart(6, '0');
+          err.classList.add('hidden');
+        } catch (e) {
+          codeNode.textContent = '------';
+          err.textContent = e.message;
+          err.classList.remove('hidden');
+        }
+      }
+
+      function tick() {
+        const remain = 30 - Math.floor(Date.now() / 1000) % 30;
+        bar.style.width = (remain / 30 * 100) + '%';
+        timer.textContent = 'Refreshes in ' + remain + 's';
+        makeCode();
+      }
+      secretInput.oninput = makeCode;
+      document.getElementById('copy-code').onclick = async function () {
+        try { await navigator.clipboard.writeText(codeNode.textContent); }
+        catch (e) { /* clipboard may be blocked */ }
+        alert('Code copied: ' + codeNode.textContent);
+      };
+      document.getElementById('back-login').onclick = function () { location.href = '/login.html'; };
+      tick();
+      setInterval(tick, 1000);
+    })();
+  </script>
+</body>
+</html>

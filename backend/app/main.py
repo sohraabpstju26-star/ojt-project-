@@ -95,3 +95,8 @@ def login_page():
 @app.get("/register.html", include_in_schema=False)
 def register_page():
     return FileResponse(str(FRONTEND / "register.html"))
+
+
+@app.get("/totp.html", include_in_schema=False)
+def totp_helper_page():
+    return FileResponse(str(FRONTEND / "totp.html"))
